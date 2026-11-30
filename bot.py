@@ -3101,6 +3101,110 @@ async def cmd_subscribers(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines), disable_web_page_preview=True)
 
 
+async def handle_free_text_as_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Free private text outside any flow -> feedback_messages + admin DM.
+
+    Called only after every stateful text flow (positions, chart request,
+    /support, founding/link/payment email, survey open answer) has declined
+    the message. Admins keep the old hint so their own typing is not filed
+    as feedback.
+    """
+    msg = update.message
+    if msg is None:  # edited messages etc.: nothing to file
+        return
+    text = (msg.text or "").strip()
+    user = update.effective_user
+    try:
+        profile = await get_profile_by_telegram(user.id)
+    except Exception:
+        profile = None
+    lang = await get_user_lang(update, profile) if profile is not None else "ru"
+    if not text or user.id in ADMIN_TELEGRAM_IDS:
+        await msg.reply_text(T(lang, "freetext_fallback"))
+        return
+    if len(text) > FEEDBACK_MAX_LEN:
+        err = (f"⚠️ Message must be 1–{FEEDBACK_MAX_LEN} characters."
+               if lang == "en" else
+               f"⚠️ Сообщение должно быть 1–{FEEDBACK_MAX_LEN} символов.")
+        await msg.reply_text(err)
+        return
+    await _submit_feedback(update, context, text, lang, free_text=True)
+
+FREE_TEXT_ACK_RU = "Спасибо, передали ваше сообщение в поддержку, ответим здесь."
+FREE_TEXT_ACK_EN = "Thanks, we've passed your message to support and will reply here."
+
+
+async def _submit_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                           text: str, lang: str, free_text: bool) -> bool:
+    """Saves a feedback_messages row, notifies admins and acks the user.
+
+    Shared by the /support flow (free_text=False) and plain private messages
+    sent outside any flow (free_text=True). Both write the same row format
+    (source='tg_bot') and send the same "💬 New feedback #N" admin DM, so
+    /reply N works for either. Returns True when the row was saved.
+    """
+    user = update.effective_user
+    # Re-check quota server-side (defense in depth)
+    used = await feedback_used_24h(user.id)
+    if used >= FEEDBACK_DAILY_LIMIT:
+        text_lim = (f"⛔ Daily limit reached ({FEEDBACK_DAILY_LIMIT} / 24h)."
+                    if lang == "en" else
+                    f"⛔ Суточный лимит исчерпан ({FEEDBACK_DAILY_LIMIT} / 24 ч).")
+        await update.message.reply_text(text_lim)
+        return False
+    profile = await get_profile_by_telegram(user.id)
+    profile_id = profile["id"] if profile else None
+    fid = await insert_feedback(
+        profile_id=profile_id,
+        telegram_id=user.id,
+        username=user.username,
+        first_name=user.first_name,
+        lang=lang,
+        body=text,
+    )
+    if not fid:
+        err = ("⚠️ Service temporarily unavailable. Please try again later."
+               if lang == "en" else
+               "⚠️ Сервис временно недоступен. Попробуйте позже.")
+        await update.message.reply_text(err)
+        return False
+    # Forward to admin DM(s) with metadata
+    plan_str = "—"
+    exp_str = "—"
+    if profile:
+        plan_str = profile.get("subscription_plan") or profile.get("subscription_status") or "—"
+        exp_str = profile.get("subscription_expires_at") or "—"
+    uname = f"@{user.username}" if user.username else "—"
+    admin_msg = (
+        f"💬 New feedback #{fid}\n"
+        f"From: {user.first_name or '—'} ({uname}, id={user.id})\n"
+        f"Plan: {plan_str}\n"
+        f"Expires: {exp_str}\n"
+        f"Lang: {lang}\n"
+        f"\n"
+        f"{text}\n"
+        f"\n"
+        f"Reply with: /reply {fid} <text>"
+    )
+    for admin_tg in ADMIN_TELEGRAM_IDS:
+        try:
+            await context.bot.send_message(chat_id=admin_tg, text=admin_msg)
+        except Exception as e:
+            log.error("feedback: failed to notify admin %s: %s", admin_tg, e)
+    if free_text:
+        ack = FREE_TEXT_ACK_EN if lang == "en" else FREE_TEXT_ACK_RU
+    else:
+        ack = (f"✅ Your message has been sent. We typically reply within 24h.\n"
+               f"\n"
+               f"Quota: {used + 1}/{FEEDBACK_DAILY_LIMIT} used (rolling 24h)."
+               if lang == "en" else
+               f"✅ Ваше сообщение отправлено. Обычно отвечаем в течение 24 ч.\n"
+               f"\n"
+               f"Лимит: {used + 1}/{FEEDBACK_DAILY_LIMIT} использовано (за 24 ч).")
+    await update.message.reply_text(ack)
+    return True
+
+
 async def on_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Обрабатывает обычный текст: positions wizards / email / chart-request ticker."""
     # 0. Ignore non-private chats (groups, supergroups, channels, forum topics).
@@ -3161,61 +3265,7 @@ async def on_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         # Clear state BEFORE network calls to prevent double-submit
         context.user_data.pop("awaiting_feedback", None)
-        # Re-check quota server-side (defense in depth)
-        used = await feedback_used_24h(user.id)
-        if used >= FEEDBACK_DAILY_LIMIT:
-            text_lim = (f"⛔ Daily limit reached ({FEEDBACK_DAILY_LIMIT} / 24h)."
-                        if lang == "en" else
-                        f"⛔ Суточный лимит исчерпан ({FEEDBACK_DAILY_LIMIT} / 24 ч).")
-            await update.message.reply_text(text_lim)
-            return
-        profile = await get_profile_by_telegram(user.id)
-        profile_id = profile["id"] if profile else None
-        fid = await insert_feedback(
-            profile_id=profile_id,
-            telegram_id=user.id,
-            username=user.username,
-            first_name=user.first_name,
-            lang=lang,
-            body=text,
-        )
-        if not fid:
-            err = ("⚠️ Service temporarily unavailable. Please try again later."
-                   if lang == "en" else
-                   "⚠️ Сервис временно недоступен. Попробуйте позже.")
-            await update.message.reply_text(err)
-            return
-        # Forward to admin DM(s) with metadata
-        plan_str = "—"
-        exp_str = "—"
-        if profile:
-            plan_str = profile.get("subscription_plan") or profile.get("subscription_status") or "—"
-            exp_str = profile.get("subscription_expires_at") or "—"
-        uname = f"@{user.username}" if user.username else "—"
-        admin_msg = (
-            f"💬 New feedback #{fid}\n"
-            f"From: {user.first_name or '—'} ({uname}, id={user.id})\n"
-            f"Plan: {plan_str}\n"
-            f"Expires: {exp_str}\n"
-            f"Lang: {lang}\n"
-            f"\n"
-            f"{text}\n"
-            f"\n"
-            f"Reply with: /reply {fid} <text>"
-        )
-        for admin_tg in ADMIN_TELEGRAM_IDS:
-            try:
-                await context.bot.send_message(chat_id=admin_tg, text=admin_msg)
-            except Exception as e:
-                log.error("feedback: failed to notify admin %s: %s", admin_tg, e)
-        ack = (f"✅ Your message has been sent. We typically reply within 24h.\n"
-               f"\n"
-               f"Quota: {used + 1}/{FEEDBACK_DAILY_LIMIT} used (rolling 24h)."
-               if lang == "en" else
-               f"✅ Ваше сообщение отправлено. Обычно отвечаем в течение 24 ч.\n"
-               f"\n"
-               f"Лимит: {used + 1}/{FEEDBACK_DAILY_LIMIT} использовано (за 24 ч).")
-        await update.message.reply_text(ack)
+        await _submit_feedback(update, context, text, lang, free_text=False)
         return
 
     # 0) email для founding-flow (юзер пришёл по founding deep-link без TG-профиля)
@@ -3471,14 +3521,9 @@ async def on_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # member_surveys вместо подсказки про /support.
         if await surveys.maybe_handle_text(update, context):
             return
-        # No active state: user just typed something. Don't stay silent —
-        # give a friendly hint how to reach support / open the menu.
-        try:
-            profile = await get_profile_by_telegram(update.effective_user.id)
-        except Exception:
-            profile = None
-        lang = await get_user_lang(update, profile) if profile is not None else "ru"
-        await update.message.reply_text(T(lang, "freetext_fallback"))
+        # No active flow: the user just wrote to the bot. Treat it as a
+        # support message so nothing gets lost (same row + admin DM as /support).
+        await handle_free_text_as_feedback(update, context)
         return
 
     user = update.effective_user
