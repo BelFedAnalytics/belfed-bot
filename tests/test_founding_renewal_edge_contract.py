@@ -61,6 +61,10 @@ class FoundingTributeAutoRenewContract(unittest.TestCase):
         self.assertIn("PERIOD_NOTE_RU +", SOURCE)
         self.assertIn("PERIOD_NOTE_EN +", SOURCE)
 
+    def test_manual_notice_carries_discount_ladder(self):
+        self.assertIn('DISCOUNT_NOTE_RU + "\\n" +', SOURCE)
+        self.assertIn('DISCOUNT_NOTE_EN + "\\n" +', SOURCE)
+
     def test_no_long_dashes_in_source(self):
         self.assertNotIn("\u2014", SOURCE)
         self.assertNotIn("\u2013", SOURCE)

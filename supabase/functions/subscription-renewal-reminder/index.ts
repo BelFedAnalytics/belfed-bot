@@ -5,6 +5,10 @@
 // Telegram DM + email reminders about an upcoming / just-passed PAID
 // subscription expiry, nudging the member to renew via Tribute.
 //
+// v15 changes:
+//   - Every Telegram DM and email also says that paying for 3, 6 or 12 months
+//     at once is cheaper (-10% / -15% / -25%), next to the period note.
+//
 // v14 changes:
 //   - Tribute now sells 1, 3, 6 and 12-month periods and preselects the
 //     longest one on its checkout page. Every Telegram DM and email with a pay
@@ -96,6 +100,16 @@ const PERIOD_NOTE_EN =
   "Please note: you choose the subscription period (1, 3, 6 or 12 months) on the Tribute checkout page. " +
   "The 12-month option is preselected there, so pick the period you want before paying.";
 
+// Expiry notices also mention the longer-period discount (3 mo -10%, 6 mo -15%, 12 mo -25%).
+const DISCOUNT_NOTE_RU =
+  "Оплата сразу за несколько месяцев выходит дешевле: за 3 месяца скидка 10%, за 6 месяцев 15%, за 12 месяцев 25%.";
+const DISCOUNT_NOTE_EN =
+  "Paying for several months at once costs less: 10% off for 3 months, 15% off for 6 months, 25% off for 12 months.";
+
+function discountNote(lang: string): string {
+  return lang === "ru" ? DISCOUNT_NOTE_RU : DISCOUNT_NOTE_EN;
+}
+
 function periodNote(lang: string): string {
   return lang === "ru" ? PERIOD_NOTE_RU : PERIOD_NOTE_EN;
 }
@@ -104,7 +118,7 @@ function periodNote(lang: string): string {
 
 function buildMessage(opts: { lang: string; founding: boolean; kind: ReminderKind; expiresAt: Date; }) {
   const msg = buildMessageCore(opts);
-  return { ...msg, text: msg.text + "\n\n" + periodNote(opts.lang) };
+  return { ...msg, text: msg.text + "\n\n" + discountNote(opts.lang) + "\n" + periodNote(opts.lang) };
 }
 
 function buildMessageCore(opts: { lang: string; founding: boolean; kind: ReminderKind; expiresAt: Date; }) {
@@ -362,7 +376,7 @@ function buildEmail(opts: {
     <h1 style="margin:0 0 20px 0;font-size:24px;font-weight:700;letter-spacing:-0.3px">${escapeHtml(headline)}</h1>
     ${bodyHtml}
     <div style="margin-top:26px">${ctaButton(button, tributeUrl)}</div>
-    <p style="margin:22px 0 0 0;padding:10px 14px;border-left:2px solid #1a6b3a;background:#eceae3;font-size:13px;line-height:1.6;color:#333">${escapeHtml(periodNote(lang))}</p>
+    <p style="margin:22px 0 0 0;padding:10px 14px;border-left:2px solid #1a6b3a;background:#eceae3;font-size:13px;line-height:1.6;color:#333">${escapeHtml(discountNote(lang))}<br>${escapeHtml(periodNote(lang))}</p>
   `;
 
   return {
@@ -469,12 +483,12 @@ Deno.serve(async (req) => {
     const expiresAt = new Date(Date.now() + (kind === "post_3d" ? -3 : kind === "on_expiry" ? 0 : 3) * 24 * 3600 * 1000);
     const mail = buildEmail({ lang, founding, kind, expiresAt, unsubscribeToken: "preview-token" });
     if (dryRun) {
-      return new Response(JSON.stringify({ version: "v14", mode: "test_preview", kind, lang, founding,
+      return new Response(JSON.stringify({ version: "v15", mode: "test_preview", kind, lang, founding,
         subject: mail.subject, preheader: mail.preheader, html: mail.html }, null, 2),
         { status: 200, headers: { "Content-Type": "application/json" } });
     }
     const res = await sendViaBrevo({ toEmail: testEmail, subject: mail.subject, html: mail.html, lang, unsubscribeToken: null });
-    return new Response(JSON.stringify({ version: "v14", mode: "test_send", kind, lang, founding, to: testEmail, result: res }, null, 2),
+    return new Response(JSON.stringify({ version: "v15", mode: "test_send", kind, lang, founding, to: testEmail, result: res }, null, 2),
       { status: res.ok ? 200 : 500, headers: { "Content-Type": "application/json" } });
   }
 
@@ -667,7 +681,7 @@ Deno.serve(async (req) => {
   }
 
   return new Response(JSON.stringify({
-    version: "v14", sent: sentCount, emails_sent: emailSentCount, skipped: skippedCount,
+    version: "v15", sent: sentCount, emails_sent: emailSentCount, skipped: skippedCount,
     errors: errors.length, error_details: errors, dry_run: dryRun,
     candidates_evaluated: (candidates ?? []).length, details: results,
   }, null, 2), { status: 200, headers: { "Content-Type": "application/json" } });

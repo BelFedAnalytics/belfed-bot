@@ -53,6 +53,12 @@ const PERIOD_NOTE_EN =
   "Please note: you choose the subscription period (1, 3, 6 or 12 months) on the Tribute checkout page. " +
   "The 12-month option is preselected there, so pick the period you want before paying.";
 
+// Manual-renewal notice also mentions the longer-period discount ladder.
+const DISCOUNT_NOTE_RU =
+  "Оплата сразу за несколько месяцев выходит дешевле: за 3 месяца скидка 10%, за 6 месяцев 15%, за 12 месяцев 25%.";
+const DISCOUNT_NOTE_EN =
+  "Paying for several months at once costs less: 10% off for 3 months, 15% off for 6 months, 25% off for 12 months.";
+
 interface LastPayment {
   amount: number | string | null;
   currency: string | null;
@@ -131,6 +137,7 @@ function buildTextRU(periodEnd: string, willAutoRenew: boolean, pay: LastPayment
     `Ваш текущий период подписки заканчивается ${dateStr}. ` +
     "Чтобы продолжить пользоваться сервисом и сохранить founding-цену 1 050 ₽ / мес:\n\n" +
     "👉 Нажмите /start founding в этом боте\n\n" +
+    DISCOUNT_NOTE_RU + "\n" +
     PERIOD_NOTE_RU + "\n\n" +
     "После оплаты подписка будет продлеваться автоматически на выбранный срок по той же цене. " +
     "Если есть вопросы, напишите прямо сюда.\n\n" +
@@ -155,6 +162,7 @@ function buildTextEN(periodEnd: string, willAutoRenew: boolean, pay: LastPayment
     `Your current subscription period ends on ${dateStr}. ` +
     "To keep your access and the founding price of $10.50 / month:\n\n" +
     "👉 Tap /start founding in this bot\n\n" +
+    DISCOUNT_NOTE_EN + "\n" +
     PERIOD_NOTE_EN + "\n\n" +
     "After payment the subscription renews automatically for the period you chose at the same price. " +
     "Questions? Just reply here.\n\n" +
