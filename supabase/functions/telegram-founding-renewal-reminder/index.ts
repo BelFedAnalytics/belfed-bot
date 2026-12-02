@@ -55,9 +55,9 @@ const PERIOD_NOTE_EN =
 
 // Manual-renewal notice also mentions the longer-period discount ladder.
 const DISCOUNT_NOTE_RU =
-  "Оплата сразу за несколько месяцев выходит дешевле: за 3 месяца скидка 10%, за 6 месяцев 15%, за 12 месяцев 25%.";
+  "Действуют скидки при оплате за несколько месяцев: за 3 месяца 10%, за 6 месяцев 15%, за 12 месяцев 25%.";
 const DISCOUNT_NOTE_EN =
-  "Paying for several months at once costs less: 10% off for 3 months, 15% off for 6 months, 25% off for 12 months.";
+  "Discounts apply when you pay for several months: 10% off for 3 months, 15% off for 6 months, 25% off for 12 months.";
 
 interface LastPayment {
   amount: number | string | null;

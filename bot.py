@@ -83,11 +83,11 @@ PERIOD_NOTE_EN = (
 # Ending / about-to-end notices also mention the longer-period discount ladder
 # configured in Tribute (3 mo -10%, 6 mo -15%, 12 mo -25%).
 DISCOUNT_NOTE_RU = (
-    "Оплата сразу за несколько месяцев выходит дешевле: за 3 месяца скидка 10%, "
+    "Действуют скидки при оплате за несколько месяцев: за 3 месяца 10%, "
     "за 6 месяцев 15%, за 12 месяцев 25%."
 )
 DISCOUNT_NOTE_EN = (
-    "Paying for several months at once costs less: 10% off for 3 months, "
+    "Discounts apply when you pay for several months: 10% off for 3 months, "
     "15% off for 6 months, 25% off for 12 months."
 )
 
