@@ -73,5 +73,35 @@ class FoundingTributeAutoRenewContract(unittest.TestCase):
         self.assertIn("s.cancel_at_period_end", MIGRATION)
 
 
+class FoundingReminderCallerCheckContract(unittest.TestCase):
+    """The function must reject untrusted callers before it does any work."""
+
+    def setUp(self):
+        _, marker, self.handler = SOURCE.partition("Deno.serve(")
+        self.assertTrue(marker, "request handler not found")
+
+    def test_handler_returns_the_rejection_before_any_work(self):
+        call = self.handler.find(
+            "const callerRejection = await rejectUntrustedCaller(req);\n"
+            "  if (callerRejection) return callerRejection;"
+        )
+        self.assertNotEqual(call, -1, "caller check is missing in the handler")
+        first_await = self.handler.find("await ")
+        self.assertEqual(
+            first_await,
+            self.handler.find("await rejectUntrustedCaller(req)"),
+            "the caller check must be the first awaited call",
+        )
+        self.assertLess(call, self.handler.index("admin"))
+
+    def test_untrusted_and_unverified_callers_are_refused(self):
+        self.assertIn("status: unavailable ? 503 : 401", SOURCE)
+        # An empty configured secret must never match an empty header.
+        self.assertIn("if (!given || !expected ||", SOURCE)
+        # The role claim alone is not proof: the project has to accept the token.
+        self.assertIn("/auth/v1/admin/users?page=1&per_page=1", SOURCE)
+        self.assertIn('if (verdict === "allowed") return null;', SOURCE)
+
+
 if __name__ == "__main__":
     unittest.main()
